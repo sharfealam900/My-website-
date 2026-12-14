@@ -1,0 +1,6 @@
+{
+  "name": "Northfield Studio",
+  "description": "Web design and development agency platform with service showcase, portfolio gallery, pricing plans, multi-step quotation system, customer portal, and admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,40 @@
+import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Check, MessageCircle } from 'lucide-react';
+import { apiRequest } from '../services/api.js';
+import { useSite } from '../context/SiteContext.jsx';
+import { SeoHead } from '../components/SeoHead.jsx';
+import { SafeImage } from '../components/SafeImage.jsx';
+import { EditorialMockup } from '../components/EditorialMockup.jsx';
+import { Button } from '../components/ui/primitives.jsx';
+import { buildWhatsAppUrl } from '../utils/validation.js';
+export function ServiceDetailPage() {
+    const { slug } = useParams();
+    const { settings } = useSite();
+    const [service, setService] = useState(null);
+    const [related, setRelated] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [notFound, setNotFound] = useState(false);
+    useEffect(() => {
+        if (!slug)
+            return;
+        setLoading(true);
+        setNotFound(false);
+        apiRequest(`/api/public/services/${slug}`)
+            .then((res) => {
+            setService(res.service);
+            setRelated(res.relatedProjects);
+        })
+            .catch(() => setNotFound(true))
+            .finally(() => setLoading(false));
+    }, [slug]);
+    if (loading) {
+        return (_jsxs("div", { className: "max-w-[1200px] mx-auto px-5 md:px-8 py-20", children: [_jsx("div", { className: "h-8 w-64 bg-slate-200 rounded animate-pulse mb-4" }), _jsx("div", { className: "h-4 w-full max-w-xl bg-slate-100 rounded animate-pulse" })] }));
+    }
+    if (notFound || !service) {
+        return (_jsxs("div", { className: "max-w-[1200px] mx-auto px-5 md:px-8 py-24 text-center", children: [_jsx("h1", { className: "text-3xl font-bold text-slate-900", children: "Service not found" }), _jsx("p", { className: "mt-2 text-slate-600", children: "The requested service page is unavailable." }), _jsx("div", { className: "mt-6", children: _jsx(Link, { to: "/services", children: _jsx(Button, { variant: "outline", children: "Back to Services" }) }) })] }));
+    }
+    const waUrl = buildWhatsAppUrl(settings?.whatsappNumber || '14155550194', `Hello ${settings?.businessName || 'Northfield Studio'}, I am interested in ${service.title}.`);
+    return (_jsxs(_Fragment, { children: [_jsx(SeoHead, { title: service.title, description: service.shortDescription, canonicalPath: `/services/${service.slug}`, ogImage: service.imageUrl }), _jsx("section", { className: "bg-white border-b border-slate-200/80 py-14 md:py-20", children: _jsxs("div", { className: "max-w-[1200px] mx-auto px-5 md:px-8", children: [_jsxs(Link, { to: "/services", className: "inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 mb-8", children: [_jsx(ArrowLeft, { className: "w-4 h-4" }), "All Services"] }), _jsxs("div", { className: "grid lg:grid-cols-12 gap-10 items-start", children: [_jsxs("div", { className: "lg:col-span-7", children: [_jsx("h1", { className: "text-4xl md:text-5xl font-bold tracking-tight text-slate-900 leading-[1.1]", children: service.title }), _jsx("p", { className: "mt-5 text-[17px] text-slate-600 leading-relaxed", children: service.description }), _jsxs("div", { className: "mt-6 flex items-center gap-6 text-sm text-slate-600", children: [service.startingPrice && (_jsxs("span", { children: ["Starting at ", _jsx("strong", { className: "font-mono text-slate-900", children: service.startingPrice })] })), service.deliveryTime && (_jsxs("span", { children: ["Typical delivery ", _jsx("strong", { className: "text-slate-900", children: service.deliveryTime })] }))] }), _jsxs("div", { className: "mt-8 flex flex-wrap gap-3", children: [_jsx(Link, { to: `/contact?service=${encodeURIComponent(service.title)}`, children: _jsxs(Button, { size: "lg", children: ["Get a Quote", _jsx(ArrowRight, { className: "w-4 h-4" })] }) }), waUrl && (_jsx("a", { href: waUrl, target: "_blank", rel: "noopener noreferrer", children: _jsxs(Button, { variant: "outline", size: "lg", children: [_jsx(MessageCircle, { className: "w-4 h-4 text-emerald-600" }), "Ask on WhatsApp"] }) }))] })] }), service.imageUrl && (_jsx("div", { className: "lg:col-span-5", children: _jsx("div", { className: "aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-50", children: _jsx(SafeImage, { src: service.imageUrl, alt: service.title, className: "w-full h-full object-cover" }) }) }))] })] }) }), _jsxs("section", { className: "max-w-[1200px] mx-auto px-5 md:px-8 py-16 space-y-16", children: [_jsxs("div", { className: "grid md:grid-cols-2 gap-8", children: [_jsxs("div", { className: "bg-white border border-slate-200 rounded-xl p-7", children: [_jsx("h2", { className: "text-xl font-bold text-slate-900 mb-4", children: "Included Features" }), _jsx("ul", { className: "space-y-3 text-sm text-slate-700", children: service.features.map((feat) => (_jsxs("li", { className: "flex items-start gap-2.5", children: [_jsx(Check, { className: "w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" }), _jsx("span", { children: feat })] }, feat))) })] }), _jsxs("div", { className: "bg-white border border-slate-200 rounded-xl p-7", children: [_jsx("h2", { className: "text-xl font-bold text-slate-900 mb-4", children: "Business Benefits" }), _jsx("ul", { className: "space-y-3 text-sm text-slate-700", children: service.benefits.map((b) => (_jsxs("li", { className: "flex items-start gap-2.5", children: [_jsx(Check, { className: "w-4 h-4 text-emerald-600 shrink-0 mt-0.5" }), _jsx("span", { children: b })] }, b))) })] })] }), _jsxs("div", { className: "grid md:grid-cols-2 gap-10", children: [_jsxs("div", { children: [_jsx("h2", { className: "text-2xl font-bold text-slate-900 mb-4", children: "Delivery Process" }), _jsx("ol", { className: "space-y-3", children: service.process.map((step, i) => (_jsxs("li", { className: "flex items-center gap-4 pb-3 border-b border-slate-200 text-sm", children: [_jsx("span", { className: "font-mono text-[#1D4ED8] font-medium tabular-nums", children: String(i + 1).padStart(2, '0') }), _jsx("span", { className: "font-medium text-slate-900", children: step })] }, step))) })] }), _jsxs("div", { children: [_jsx("h2", { className: "text-2xl font-bold text-slate-900 mb-4", children: "Technologies" }), _jsx("div", { className: "flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-slate-700", children: service.technologies.map((tech) => (_jsx("span", { className: "border-b border-slate-300 pb-1", children: tech }, tech))) })] })] }), service.faqs.length > 0 && (_jsxs("div", { className: "bg-white border border-slate-200 rounded-xl p-7", children: [_jsx("h2", { className: "text-2xl font-bold text-slate-900 mb-5", children: "Service FAQs" }), _jsx("div", { className: "space-y-5", children: service.faqs.map((faq) => (_jsxs("div", { className: "pb-4 border-b border-slate-100 last:border-b-0 last:pb-0", children: [_jsx("h3", { className: "text-base font-semibold text-slate-900", children: faq.question }), _jsx("p", { className: "mt-1.5 text-sm text-slate-600 leading-relaxed", children: faq.answer })] }, faq.question))) })] })), related.length > 0 && (_jsxs("div", { children: [_jsx("h2", { className: "text-2xl font-bold text-slate-900 mb-6", children: "Related Projects" }), _jsx("div", { className: "grid sm:grid-cols-2 lg:grid-cols-3 gap-6", children: related.map((project) => (_jsxs(Link, { to: `/portfolio/${project.slug}`, className: "group block", children: [_jsx("div", { className: "aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-50", children: project.imageUrl ? (_jsx(SafeImage, { src: project.imageUrl, alt: project.title, className: "w-full h-full object-cover" })) : (_jsx(EditorialMockup, { variant: project.mockupVariant, title: project.title })) }), _jsxs("p", { className: "mt-3 text-xs text-slate-500", children: [project.category, " \u00B7 ", project.year] }), _jsx("h3", { className: "mt-1 font-semibold text-slate-900 group-hover:text-[#1D4ED8]", children: project.title })] }, project.id))) })] }))] })] }));
+}
