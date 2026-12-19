@@ -26,14 +26,15 @@ export function SiteProvider({ children }) {
         try {
             setError(null);
             const data = await apiRequest('/api/public/bootstrap');
-            setSettings(data.settings);
-            setStats(data.stats);
-            setServices(data.services);
-            setProjects(data.projects);
-            setPricingPlans(data.pricingPlans);
-            setBlogPosts(data.blogPosts);
-            setTestimonials(data.testimonials);
-            setFaqs(data.faqs);
+            setSettings(data.settings ?? null);
+            setStats(data.stats ?? DEFAULT_STATS);
+
+            setServices(Array.isArray(data.services) ? data.services : []);
+            setProjects(Array.isArray(data.projects) ? data.projects : []);
+            setPricingPlans(Array.isArray(data.pricingPlans) ? data.pricingPlans : []);
+            setBlogPosts(Array.isArray(data.blogPosts) ? data.blogPosts : []);
+            setTestimonials(Array.isArray(data.testimonials) ? data.testimonials : []);
+            setFaqs(Array.isArray(data.faqs) ? data.faqs : []);
         }
         catch (err) {
             setError(err instanceof Error ? err.message : 'Unable to load website content.');
@@ -59,7 +60,8 @@ export function SiteProvider({ children }) {
             // Analytics is non-blocking
         });
     }, [location.pathname]);
-    return (_jsx(SiteContext.Provider, { value: {
+    return (_jsx(SiteContext.Provider, {
+        value: {
             settings,
             stats,
             services,
@@ -71,7 +73,8 @@ export function SiteProvider({ children }) {
             loading,
             error,
             refreshSite,
-        }, children: children }));
+        }, children: children
+    }));
 }
 export function useSite() {
     const ctx = useContext(SiteContext);
