@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { UPLOADS_DIR, buildBackupPayload, createNotification, generateId, hasConfiguredAdmin, loadDb, queueEmail, saveDb, toSafeUser, } from '../config/database.js';
+import { UPLOADS_DIR, buildBackupPayload, createNotification, generateId, getDatabaseProvider, hasConfiguredAdmin, loadDb, queueEmail, saveDb, toSafeUser, } from '../config/database.js';
 import { clearSessionCookie, createRateLimiter, csrfProtection, escapeXml, extractSessionToken, generateOpaqueToken, hashPassword, hashToken, resolveSafeChildPath, sanitizeCsvValue, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken, } from '../middleware/security.js';
 import { enquirySchema, estimateReadTimeMinutes, loginSchema, normalizeTrafficSource, profileUpdateSchema, registerSchema, sanitizeUrl, slugify, } from '../utils/validation.js';
 const VALID_ENQUIRY_STATUSES = [
@@ -141,7 +141,7 @@ export function registerRoutes(app) {
     app.get('/api/health', (_req, res) => {
         res.json({
             status: 'ok',
-            database: 'json_file_store',
+           database: getDatabaseProvider(),
             integrations: {
                 email: Boolean(process.env.RESEND_API_KEY || process.env.SMTP_URL),
                 cloudinary: Boolean(process.env.CLOUDINARY_URL),
