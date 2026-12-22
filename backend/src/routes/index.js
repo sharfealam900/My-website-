@@ -4,6 +4,10 @@ import { z } from 'zod';
 import { UPLOADS_DIR, buildBackupPayload, createNotification, generateId, getDatabaseProvider, hasConfiguredAdmin, loadDb, queueEmail, saveDb, toSafeUser, } from '../config/database.js';
 import { clearSessionCookie, createRateLimiter, csrfProtection, escapeXml, extractSessionToken, generateOpaqueToken, hashPassword, hashToken, resolveSafeChildPath, sanitizeCsvValue, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken, } from '../middleware/security.js';
 import { enquirySchema, estimateReadTimeMinutes, loginSchema, normalizeTrafficSource, profileUpdateSchema, registerSchema, sanitizeUrl, slugify, } from '../utils/validation.js';
+import { OAuth2Client } from 'google-auth-library';
+
+const googleClient = new OAuth2Client();
+
 const VALID_ENQUIRY_STATUSES = [
     'New',
     'Contacted',
@@ -141,7 +145,7 @@ export function registerRoutes(app) {
     app.get('/api/health', (_req, res) => {
         res.json({
             status: 'ok',
-           database: getDatabaseProvider(),
+            database: getDatabaseProvider(),
             integrations: {
                 email: Boolean(process.env.RESEND_API_KEY || process.env.SMTP_URL),
                 cloudinary: Boolean(process.env.CLOUDINARY_URL),
@@ -174,7 +178,7 @@ export function registerRoutes(app) {
         const relatedProjects = db.projects
             .filter((p) => p.published)
             .filter((p) => p.category.toLowerCase().includes(service.title.split(' ')[0].toLowerCase()) ||
-            p.technologies.some((t) => service.technologies.includes(t)))
+                p.technologies.some((t) => service.technologies.includes(t)))
             .slice(0, 3);
         res.json({ service, relatedProjects });
     });
@@ -288,35 +292,74 @@ export function registerRoutes(app) {
             message: 'Thank you. Your quotation request has been received.',
         });
     });
+
+
+
     // ---------- AUTH ENDPOINTS ----------
-    app.get('/api/auth/me', (req, res) => {
-        const user = getOptionalUser(req);
-        res.json({
-            user: user ? toSafeUser(user) : null,
-            adminConfigured: hasConfiguredAdmin(),
-        });
-    });
-    // One-time first-run admin setup when ADMIN_PASSCODE env var is unset and no admin exists
+
+
+
+
+    // First-time administrator setup — protected by ADMIN_SETUP_KEY
     app.post('/api/auth/admin/setup', authLimiter, (req, res) => {
-        if (hasConfiguredAdmin()) {
-            res.status(409).json({ error: 'Administrator account is already configured. Please sign in.' });
-            return;
+        const configuredKey = process.env.ADMIN_SETUP_KEY;
+        const submittedKey = req.body?.setupKey;
+
+        if (!configuredKey) {
+            return res.status(503).json({
+                error: 'Admin setup is not configured on the server.',
+            });
         }
+
+        if (typeof submittedKey !== 'string') {
+            return res.status(403).json({
+                error: 'Invalid admin setup key.',
+            });
+        }
+
+        const expected = Buffer.from(configuredKey, 'utf8');
+        const supplied = Buffer.from(submittedKey, 'utf8');
+
+        if (
+            expected.length !== supplied.length ||
+            !crypto.timingSafeEqual(expected, supplied)
+        ) {
+            return res.status(403).json({
+                error: 'Invalid admin setup key.',
+            });
+        }
+
+        if (hasConfiguredAdmin()) {
+            return res.status(409).json({
+                error: 'Administrator account is already configured. Please sign in.',
+            });
+        }
+
         const schema = z.object({
             name: z.string().trim().min(2).max(120),
             email: z.string().trim().email().max(160),
-            password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+            password: z.string().min(8).max(128),
+            setupKey: z.string().min(1).max(512),
         });
+
         const parsed = schema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid setup fields.' });
-            return;
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid setup fields.',
+            });
         }
+
         const db = loadDb();
         const now = new Date().toISOString();
-        const normalizedEmail = parsed.data.email.toLowerCase();
-        const existing = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+        const email = parsed.data.email.toLowerCase();
+
+        const existing = db.users.find(
+            (u) => u.email.toLowerCase() === email
+        );
+
         let admin;
+
         if (existing) {
             existing.name = parsed.data.name;
             existing.passwordHash = hashPassword(parsed.data.password);
@@ -325,12 +368,11 @@ export function registerRoutes(app) {
             existing.active = true;
             existing.updatedAt = now;
             admin = existing;
-        }
-        else {
+        } else {
             admin = {
                 id: generateId('usr'),
                 name: parsed.data.name,
-                email: normalizedEmail,
+                email,
                 passwordHash: hashPassword(parsed.data.password),
                 role: 'admin',
                 company: db.settings.businessName,
@@ -339,210 +381,499 @@ export function registerRoutes(app) {
                 createdAt: now,
                 updatedAt: now,
             };
+
             db.users.push(admin);
         }
+
         saveDb();
+
         const token = signSessionToken(admin.id, admin.role);
         setSessionCookie(req, res, token);
-        res.status(201).json({ user: toSafeUser(admin) });
+
+        return res.status(201).json({
+            user: toSafeUser(admin),
+        });
     });
+
+
+
+
+
+
+
+
+
+
+
+    // Customer registration using email and password
     app.post('/api/auth/register', authLimiter, (req, res) => {
         const parsed = registerSchema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data.' });
-            return;
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid registration data.',
+            });
         }
+
         const db = loadDb();
-        const normalizedEmail = parsed.data.email.toLowerCase();
-        if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-            res.status(409).json({ error: 'An account with this email already exists.' });
-            return;
+        const email = parsed.data.email.toLowerCase();
+
+        if (db.users.some((u) => u.email.toLowerCase() === email)) {
+            return res.status(409).json({
+                error: 'An account with this email already exists.',
+            });
         }
+
         const verifyToken = generateOpaqueToken();
         const now = new Date().toISOString();
+
         const user = {
             id: generateId('usr'),
             name: parsed.data.name,
-            email: normalizedEmail,
+            email,
             passwordHash: hashPassword(parsed.data.password),
             role: 'customer',
             company: parsed.data.company,
             phone: parsed.data.phone,
             emailVerified: false,
             emailVerifyTokenHash: hashToken(verifyToken),
-            emailVerifyExpiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString(),
+            emailVerifyExpiresAt: new Date(
+                Date.now() + 1000 * 60 * 60 * 24
+            ).toISOString(),
             active: true,
             createdAt: now,
             updatedAt: now,
         };
+
         db.users.push(user);
-        // Associate any past guest enquiries matching this email
+
+        // Associate previous guest enquiries with this customer
         for (const enquiry of db.enquiries) {
-            if (!enquiry.customerId && enquiry.email.toLowerCase() === normalizedEmail) {
+            if (
+                !enquiry.customerId &&
+                enquiry.email.toLowerCase() === email
+            ) {
                 enquiry.customerId = user.id;
             }
         }
+
         saveDb();
+
         queueEmail({
             to: user.email,
             subject: `Verify your email — ${db.settings.businessName}`,
             bodyPreview: `Verification code: ${verifyToken}`,
             category: 'email_verify',
         });
-        createNotification(user.id, 'Welcome to your client portal', 'Verify your email address to keep notifications and project updates in sync.', '/portal');
+
+        createNotification(
+            user.id,
+            'Welcome to your client portal',
+            'Verify your email address to keep notifications and project updates in sync.',
+            '/portal'
+        );
+
         const token = signSessionToken(user.id, user.role);
         setSessionCookie(req, res, token);
-        res.status(201).json({
+
+        return res.status(201).json({
             user: toSafeUser(user),
-            verificationCodePreview: process.env.RESEND_API_KEY || process.env.SMTP_URL ? undefined : verifyToken,
+            verificationCodePreview:
+                process.env.RESEND_API_KEY || process.env.SMTP_URL
+                    ? undefined
+                    : verifyToken,
         });
     });
+
+    // Email and password login
     app.post('/api/auth/login', authLimiter, (req, res) => {
         const parsed = loginSchema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please enter email and password.' });
-            return;
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message ||
+                    'Please enter email and password.',
+            });
         }
+
         const db = loadDb();
-        const normalizedEmail = parsed.data.email.toLowerCase();
+        const email = parsed.data.email.toLowerCase();
+
         const envAdminPasscode = (process.env.ADMIN_PASSCODE || '').trim();
-        const envAdminEmail = (process.env.ADMIN_EMAIL || 'admin@northfieldstudio.example').trim().toLowerCase();
-        const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
-        const isEnvAdminMatch = envAdminPasscode &&
-            normalizedEmail === envAdminEmail &&
+        const envAdminEmail = (
+            process.env.ADMIN_EMAIL || 'admin@northfieldstudio.example'
+        ).trim().toLowerCase();
+
+        const user = db.users.find(
+            (u) => u.email.toLowerCase() === email
+        );
+
+        const isEnvAdminMatch =
+            Boolean(envAdminPasscode) &&
+            email === envAdminEmail &&
+            user?.role === 'admin' &&
             parsed.data.password.length === envAdminPasscode.length &&
-            crypto.timingSafeEqual(Buffer.from(parsed.data.password), Buffer.from(envAdminPasscode));
+            crypto.timingSafeEqual(
+                Buffer.from(parsed.data.password),
+                Buffer.from(envAdminPasscode)
+            );
+
         if (!user || !user.active) {
-            res.status(401).json({ error: 'Invalid email or password.' });
-            return;
+            return res.status(401).json({
+                error: 'Invalid email or password.',
+            });
         }
-        if (!isEnvAdminMatch && !verifyPassword(parsed.data.password, user.passwordHash)) {
-            res.status(401).json({ error: 'Invalid email or password.' });
-            return;
+
+        if (
+            !isEnvAdminMatch &&
+            !verifyPassword(parsed.data.password, user.passwordHash)
+        ) {
+            return res.status(401).json({
+                error: 'Invalid email or password.',
+            });
         }
+
         const token = signSessionToken(user.id, user.role);
         setSessionCookie(req, res, token);
-        res.json({ user: toSafeUser(user) });
+
+        return res.json({
+            user: toSafeUser(user),
+        });
     });
+
+    // ---------- GOOGLE AUTHENTICATION ----------
+
+    app.post('/api/auth/google', authLimiter, async (req, res) => {
+        try {
+            const credential = req.body?.credential;
+            const clientId = process.env.GOOGLE_CLIENT_ID;
+
+            if (!clientId) {
+                return res.status(503).json({
+                    error: 'Google login is not configured yet.',
+                });
+            }
+
+            if (
+                typeof credential !== 'string' ||
+                !credential.trim()
+            ) {
+                return res.status(400).json({
+                    error: 'Google credential is required.',
+                });
+            }
+
+            // Verify the Google ID token on the backend
+            const ticket = await googleClient.verifyIdToken({
+                idToken: credential,
+                audience: clientId,
+            });
+
+            const googleUser = ticket.getPayload();
+
+            if (
+                !googleUser ||
+                !googleUser.sub ||
+                !googleUser.email ||
+                googleUser.email_verified !== true
+            ) {
+                return res.status(401).json({
+                    error: 'Google account verification failed.',
+                });
+            }
+
+            const db = loadDb();
+            const email = googleUser.email.toLowerCase();
+
+            let user = db.users.find(
+                (item) =>
+                    typeof item.email === 'string' &&
+                    item.email.toLowerCase() === email
+            );
+
+            if (user && !user.active) {
+                return res.status(403).json({
+                    error: 'This account is disabled.',
+                });
+            }
+
+            // Google login must never grant administrator access
+            if (user?.role === 'admin') {
+                return res.status(403).json({
+                    error: 'Please use administrator email and password login.',
+                });
+            }
+
+            const now = new Date().toISOString();
+
+            if (!user) {
+                user = {
+                    id: generateId('usr'),
+                    name: googleUser.name || email.split('@')[0],
+                    email,
+                    googleId: googleUser.sub,
+                    passwordHash: null,
+                    role: 'customer',
+                    company: '',
+                    phone: '',
+                    emailVerified: true,
+                    active: true,
+                    createdAt: now,
+                    updatedAt: now,
+                };
+
+                db.users.push(user);
+            } else {
+                if (
+                    user.googleId &&
+                    user.googleId !== googleUser.sub
+                ) {
+                    return res.status(409).json({
+                        error: 'This account is linked to another Google account.',
+                    });
+                }
+
+                user.googleId = googleUser.sub;
+                user.emailVerified = true;
+                user.updatedAt = now;
+            }
+
+            saveDb();
+
+            const token = signSessionToken(user.id, user.role);
+            setSessionCookie(req, res, token);
+
+            return res.json({
+                user: toSafeUser(user),
+            });
+
+        } catch (error) {
+            console.error('Google authentication failed:', error);
+
+            return res.status(401).json({
+                error: 'Unable to verify your Google account. Please try again.',
+            });
+        }
+    });
+
+    // ---------- LOGOUT ----------
+
     app.post('/api/auth/logout', (req, res) => {
         clearSessionCookie(req, res);
-        res.json({ ok: true });
+
+        return res.json({
+            ok: true,
+        });
     });
+
+    // ---------- EMAIL VERIFICATION ----------
+
     app.post('/api/auth/request-verification', requireAuth, (req, res) => {
         const db = loadDb();
-        const user = db.users.find((u) => u.id === req.user.id);
+
+        const user = db.users.find(
+            (u) => u.id === req.user.id
+        );
+
         if (!user) {
-            res.status(404).json({ error: 'User not found.' });
-            return;
+            return res.status(404).json({
+                error: 'User not found.',
+            });
         }
+
         const verifyToken = generateOpaqueToken();
+
         user.emailVerifyTokenHash = hashToken(verifyToken);
-        user.emailVerifyExpiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString();
+        user.emailVerifyExpiresAt = new Date(
+            Date.now() + 1000 * 60 * 60 * 24
+        ).toISOString();
+
         user.updatedAt = new Date().toISOString();
+
         saveDb();
+
         queueEmail({
             to: user.email,
             subject: `Verify your email — ${db.settings.businessName}`,
             bodyPreview: `Verification code: ${verifyToken}`,
             category: 'email_verify',
         });
-        res.json({
+
+        return res.json({
             ok: true,
-            verificationCodePreview: process.env.RESEND_API_KEY || process.env.SMTP_URL ? undefined : verifyToken,
+            verificationCodePreview:
+                process.env.RESEND_API_KEY || process.env.SMTP_URL
+                    ? undefined
+                    : verifyToken,
         });
     });
+
     app.post('/api/auth/verify-email', requireAuth, (req, res) => {
-        const schema = z.object({ token: z.string().trim().min(6).max(200) });
+        const schema = z.object({
+            token: z.string().trim().min(6).max(200),
+        });
+
         const parsed = schema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: 'Please enter a valid verification code.' });
-            return;
+            return res.status(400).json({
+                error: 'Please enter a valid verification code.',
+            });
         }
+
         const db = loadDb();
-        const user = db.users.find((u) => u.id === req.user.id);
+
+        const user = db.users.find(
+            (u) => u.id === req.user.id
+        );
+
         if (!user) {
-            res.status(404).json({ error: 'User not found.' });
-            return;
+            return res.status(404).json({
+                error: 'User not found.',
+            });
         }
+
         if (!user.emailVerifyTokenHash || !user.emailVerifyExpiresAt) {
-            res.status(400).json({ error: 'No verification request is active. Request a new code.' });
-            return;
+            return res.status(400).json({
+                error: 'No verification request is active. Request a new code.',
+            });
         }
-        if (Date.now() > new Date(user.emailVerifyExpiresAt).getTime()) {
-            res.status(400).json({ error: 'Verification code has expired. Request a new code.' });
-            return;
+
+        if (
+            Date.now() >
+            new Date(user.emailVerifyExpiresAt).getTime()
+        ) {
+            return res.status(400).json({
+                error: 'Verification code has expired. Request a new code.',
+            });
         }
+
         if (hashToken(parsed.data.token) !== user.emailVerifyTokenHash) {
-            res.status(400).json({ error: 'Incorrect verification code.' });
-            return;
+            return res.status(400).json({
+                error: 'Incorrect verification code.',
+            });
         }
+
         user.emailVerified = true;
         user.emailVerifyTokenHash = undefined;
         user.emailVerifyExpiresAt = undefined;
         user.updatedAt = new Date().toISOString();
+
         saveDb();
-        res.json({ user: toSafeUser(user) });
+
+        return res.json({
+            user: toSafeUser(user),
+        });
     });
+
+    // ---------- PASSWORD RESET ----------
+
     app.post('/api/auth/forgot-password', authLimiter, (req, res) => {
-        const schema = z.object({ email: z.string().trim().email().max(160) });
+        const schema = z.object({
+            email: z.string().trim().email().max(160),
+        });
+
         const parsed = schema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: 'Enter a valid email address.' });
-            return;
+            return res.status(400).json({
+                error: 'Enter a valid email address.',
+            });
         }
+
         const db = loadDb();
-        const user = db.users.find((u) => u.email.toLowerCase() === parsed.data.email.toLowerCase());
+
+        const user = db.users.find(
+            (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase()
+        );
+
         let previewCode;
+
         if (user && user.active) {
             const resetToken = generateOpaqueToken();
+
             user.resetTokenHash = hashToken(resetToken);
-            user.resetTokenExpiresAt = new Date(Date.now() + 1000 * 60 * 30).toISOString();
+            user.resetTokenExpiresAt = new Date(
+                Date.now() + 1000 * 60 * 30
+            ).toISOString();
+
             user.updatedAt = new Date().toISOString();
+
             saveDb();
+
             queueEmail({
                 to: user.email,
                 subject: `Password reset — ${db.settings.businessName}`,
                 bodyPreview: `Reset code (valid 30 mins): ${resetToken}`,
                 category: 'password_reset',
             });
-            if (!process.env.RESEND_API_KEY && !process.env.SMTP_URL) {
+
+            if (
+                !process.env.RESEND_API_KEY &&
+                !process.env.SMTP_URL
+            ) {
                 previewCode = resetToken;
             }
         }
-        res.json({
+
+        return res.json({
             ok: true,
             message: 'If an account matches that email, a password recovery code has been issued.',
             resetCodePreview: previewCode,
         });
     });
+
     app.post('/api/auth/reset-password', authLimiter, (req, res) => {
         const schema = z.object({
             email: z.string().trim().email().max(160),
             token: z.string().trim().min(6).max(200),
-            newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128),
+            newPassword: z.string().min(8).max(128),
         });
+
         const parsed = schema.safeParse(req.body);
+
         if (!parsed.success) {
-            res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reset request.' });
-            return;
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message ||
+                    'Invalid reset request.',
+            });
         }
+
         const db = loadDb();
-        const user = db.users.find((u) => u.email.toLowerCase() === parsed.data.email.toLowerCase());
-        if (!user ||
+
+        const user = db.users.find(
+            (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase()
+        );
+
+        if (
+            !user ||
             !user.resetTokenHash ||
             !user.resetTokenExpiresAt ||
             Date.now() > new Date(user.resetTokenExpiresAt).getTime() ||
-            hashToken(parsed.data.token) !== user.resetTokenHash) {
-            res.status(400).json({ error: 'Invalid or expired reset code.' });
-            return;
+            hashToken(parsed.data.token) !== user.resetTokenHash
+        ) {
+            return res.status(400).json({
+                error: 'Invalid or expired reset code.',
+            });
         }
+
         user.passwordHash = hashPassword(parsed.data.newPassword);
         user.resetTokenHash = undefined;
         user.resetTokenExpiresAt = undefined;
         user.updatedAt = new Date().toISOString();
+
         saveDb();
-        res.json({ ok: true, message: 'Password updated. You can now sign in.' });
+
+        return res.json({
+            ok: true,
+            message: 'Password updated. You can now sign in.',
+        });
     });
+
+    // ---------- END AUTH ENDPOINTS ----------
+
+
+
     // ---------- CUSTOMER PORTAL ENDPOINTS ----------
     app.get('/api/portal/summary', requireAuth, (req, res) => {
         const db = loadDb();
@@ -1186,10 +1517,10 @@ export function registerRoutes(app) {
         const customers = db.users
             .filter((u) => u.role === 'customer')
             .map((u) => ({
-            ...toSafeUser(u),
-            enquiryCount: db.enquiries.filter((e) => e.customerId === u.id || e.email.toLowerCase() === u.email.toLowerCase()).length,
-            projectCount: db.projects.filter((p) => p.customerId === u.id).length,
-        }));
+                ...toSafeUser(u),
+                enquiryCount: db.enquiries.filter((e) => e.customerId === u.id || e.email.toLowerCase() === u.email.toLowerCase()).length,
+                projectCount: db.projects.filter((p) => p.customerId === u.id).length,
+            }));
         res.json({ customers });
     });
     app.patch('/api/admin/customers/:id', requireAdmin, (req, res) => {
