@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { UPLOADS_DIR, buildBackupPayload, createNotification, generateId, getDatabaseProvider, hasConfiguredAdmin, loadDb, queueEmail, saveDb, toSafeUser, } from '../config/database.js';
+import { UPLOADS_DIR, buildBackupPayload, createNotification, generateId, getDatabaseProvider, loadDb, queueEmail, saveDb, toSafeUser, } from '../config/database.js';
 import { clearSessionCookie, createRateLimiter, csrfProtection, escapeXml, extractSessionToken, generateOpaqueToken, hashPassword, hashToken, resolveSafeChildPath, sanitizeCsvValue, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken, } from '../middleware/security.js';
 import { enquirySchema, estimateReadTimeMinutes, loginSchema, normalizeTrafficSource, profileUpdateSchema, registerSchema, sanitizeUrl, slugify, } from '../utils/validation.js';
 import { OAuth2Client } from 'google-auth-library';
@@ -296,111 +296,6 @@ export function registerRoutes(app) {
 
 
     // ---------- AUTH ENDPOINTS ----------
-
-
-
-
-    // First-time administrator setup — protected by ADMIN_SETUP_KEY
-    app.post('/api/auth/admin/setup', authLimiter, (req, res) => {
-        const configuredKey = process.env.ADMIN_SETUP_KEY;
-        const submittedKey = req.body?.setupKey;
-
-        if (!configuredKey) {
-            return res.status(503).json({
-                error: 'Admin setup is not configured on the server.',
-            });
-        }
-
-        if (typeof submittedKey !== 'string') {
-            return res.status(403).json({
-                error: 'Invalid admin setup key.',
-            });
-        }
-
-        const expected = Buffer.from(configuredKey, 'utf8');
-        const supplied = Buffer.from(submittedKey, 'utf8');
-
-        if (
-            expected.length !== supplied.length ||
-            !crypto.timingSafeEqual(expected, supplied)
-        ) {
-            return res.status(403).json({
-                error: 'Invalid admin setup key.',
-            });
-        }
-
-        if (hasConfiguredAdmin()) {
-            return res.status(409).json({
-                error: 'Administrator account is already configured. Please sign in.',
-            });
-        }
-
-        const schema = z.object({
-            name: z.string().trim().min(2).max(120),
-            email: z.string().trim().email().max(160),
-            password: z.string().min(8).max(128),
-            setupKey: z.string().min(1).max(512),
-        });
-
-        const parsed = schema.safeParse(req.body);
-
-        if (!parsed.success) {
-            return res.status(400).json({
-                error: parsed.error.issues[0]?.message || 'Invalid setup fields.',
-            });
-        }
-
-        const db = loadDb();
-        const now = new Date().toISOString();
-        const email = parsed.data.email.toLowerCase();
-
-        const existing = db.users.find(
-            (u) => u.email.toLowerCase() === email
-        );
-
-        let admin;
-
-        if (existing) {
-            existing.name = parsed.data.name;
-            existing.passwordHash = hashPassword(parsed.data.password);
-            existing.role = 'admin';
-            existing.emailVerified = true;
-            existing.active = true;
-            existing.updatedAt = now;
-            admin = existing;
-        } else {
-            admin = {
-                id: generateId('usr'),
-                name: parsed.data.name,
-                email,
-                passwordHash: hashPassword(parsed.data.password),
-                role: 'admin',
-                company: db.settings.businessName,
-                emailVerified: true,
-                active: true,
-                createdAt: now,
-                updatedAt: now,
-            };
-
-            db.users.push(admin);
-        }
-
-        saveDb();
-
-        const token = signSessionToken(admin.id, admin.role);
-        setSessionCookie(req, res, token);
-
-        return res.status(201).json({
-            user: toSafeUser(admin),
-        });
-    });
-
-
-
-
-
-
-
 
 
 

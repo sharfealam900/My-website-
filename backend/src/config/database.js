@@ -15,7 +15,10 @@ import {
   initialTestimonials,
 } from '../data/initial-data.js';
 
-import { hashPassword } from '../middleware/security.js';
+import {
+  hashPassword,
+  verifyPassword,
+} from '../middleware/security.js';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -140,9 +143,16 @@ function ensureEnvironmentAdmin() {
     return true;
   }
 
-  if (existingAdmin.role !== 'admin' || !existingAdmin.active) {
+  const needsUpdate =
+    existingAdmin.role !== 'admin' ||
+    !existingAdmin.active ||
+    !verifyPassword(passcode, existingAdmin.passwordHash);
+
+  if (needsUpdate) {
+    existingAdmin.passwordHash = hashPassword(passcode);
     existingAdmin.role = 'admin';
     existingAdmin.active = true;
+    existingAdmin.emailVerified = true;
     existingAdmin.updatedAt = now;
     return true;
   }

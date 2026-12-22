@@ -6,39 +6,28 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Input, Label } from '../ui/primitives.jsx';
 
 export function AdminAuthGate() {
-    const { adminConfigured, setupAdmin, login, user, logout } = useAuth();
+    const { login, user, logout } = useAuth();
 
-    const [name, setName] = useState('Studio Administrator');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [setupKey, setSetupKey] = useState('');
     const [error, setError] = useState(null);
     const [busy, setBusy] = useState(false);
 
-    const isSetup = !adminConfigured;
-
     const handleSubmit = async (e) => {
         e.preventDefault();
+
         setError(null);
         setBusy(true);
 
         try {
-            if (isSetup) {
-                await setupAdmin({
-                    name,
-                    email,
-                    password,
-                    setupKey,
-                });
-            } else {
-                const signedIn = await login(email, password);
+            const signedIn = await login(email.trim(), password);
 
-                if (signedIn.role !== 'admin') {
-                    await logout();
-                    setError(
-                        'This account does not have administrator privileges.'
-                    );
-                }
+            if (signedIn.role !== 'admin') {
+                await logout();
+
+                setError(
+                    'This account does not have administrator privileges.'
+                );
             }
         } catch (err) {
             setError(
@@ -61,21 +50,20 @@ export function AdminAuthGate() {
                     </div>
 
                     <h1 className="text-2xl font-bold text-slate-900">
-                        {isSetup
-                            ? 'Initial Admin Setup'
-                            : 'Admin Dashboard Sign In'}
+                        Admin Dashboard Sign In
                     </h1>
 
                     <p className="mt-2 text-sm text-slate-600">
-                        {isSetup
-                            ? 'Create the first administrator account to manage your website.'
-                            : 'Sign in with your administrator email and password.'}
+                        Sign in with your administrator email and passcode.
                     </p>
                 </div>
 
                 {user && user.role !== 'admin' && (
                     <div className="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900 flex items-center justify-between gap-2">
-                        <span>Signed in as customer ({user.email}).</span>
+                        <span>
+                            Signed in as customer ({user.email}).
+                        </span>
+
                         <button
                             type="button"
                             onClick={logout}
@@ -99,39 +87,11 @@ export function AdminAuthGate() {
                         </div>
                     )}
 
-                    {isSetup && (
-                        <>
-                            <div>
-                                <Label htmlFor="admin-name">
-                                    Administrator name
-                                </Label>
-                                <Input
-                                    id="admin-name"
-                                    required
-                                    value={name}
-                                    onChange={(e) => setName(e.target.value)}
-                                />
-                            </div>
-
-                            <div>
-                                <Label htmlFor="admin-setup-key">
-                                    Admin Setup Key
-                                </Label>
-                                <Input
-                                    id="admin-setup-key"
-                                    type="password"
-                                    required
-                                    value={setupKey}
-                                    onChange={(e) => setSetupKey(e.target.value)}
-                                    placeholder="Enter your backend setup key"
-                                    autoComplete="off"
-                                />
-                            </div>
-                        </>
-                    )}
-
                     <div>
-                        <Label htmlFor="admin-email">Email address</Label>
+                        <Label htmlFor="admin-email">
+                            Administrator Email
+                        </Label>
+
                         <Input
                             id="admin-email"
                             type="email"
@@ -139,23 +99,23 @@ export function AdminAuthGate() {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="admin@youragency.com"
+                            autoComplete="username"
                         />
                     </div>
 
                     <div>
-                        <Label htmlFor="admin-password">Password</Label>
+                        <Label htmlFor="admin-password">
+                            Admin Passcode
+                        </Label>
+
                         <Input
                             id="admin-password"
                             type="password"
                             required
-                            minLength={isSetup ? 8 : 1}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            placeholder={
-                                isSetup
-                                    ? 'Minimum 8 characters'
-                                    : 'Enter password'
-                            }
+                            placeholder="Enter your admin passcode"
+                            autoComplete="current-password"
                         />
                     </div>
 
@@ -164,11 +124,7 @@ export function AdminAuthGate() {
                         className="w-full"
                         disabled={busy}
                     >
-                        {busy
-                            ? 'Please wait...'
-                            : isSetup
-                                ? 'Claim Admin Account'
-                                : 'Sign In to Dashboard'}
+                        {busy ? 'Please wait...' : 'Sign In to Dashboard'}
                     </Button>
 
                     <p className="text-xs text-center text-slate-500 pt-2">
