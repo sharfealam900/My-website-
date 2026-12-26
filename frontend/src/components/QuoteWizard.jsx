@@ -6,11 +6,11 @@ import { useSite } from '../context/SiteContext.jsx';
 import { apiRequest } from '../services/api.js';
 import { enquirySchema } from '../utils/validation.js';
 const BUDGET_OPTIONS = [
-    'Under $1,500',
-    '$1,500 – $3,000',
-    '$3,000 – $6,000',
-    '$6,000 – $12,000',
-    '$12,000+',
+    'Under ₹1,500',
+    '₹1,500 – ₹3,000',
+    '₹3,000 – ₹6,000',
+    '₹6,000 – ₹12,000',
+    '₹12,000+',
 ];
 const TIMELINE_OPTIONS = [
     'As soon as possible',
@@ -26,7 +26,7 @@ export function QuoteWizard({ defaultService = '' }) {
     const [submittedRef, setSubmittedRef] = useState(null);
     const [form, setForm] = useState({
         service: defaultService || 'Business Website Development',
-        budget: '$3,000 – $6,000',
+        budget: '₹3,000 – ₹6,000',
         timeline: 'Within 1 month',
         pagesEstimate: '5–10 pages',
         description: '',

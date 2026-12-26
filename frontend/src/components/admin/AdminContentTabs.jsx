@@ -126,7 +126,7 @@ export function ServicesManager({ services, onRefresh, }) {
     const [form, setForm] = useState({
         title: '',
         shortDescription: '',
-        startingPrice: '$1,500',
+        startingPrice: '₹1,500',
         deliveryTime: '3–4 weeks',
         features: '',
         technologies: 'React, TypeScript, Tailwind CSS',
@@ -150,7 +150,7 @@ export function ServicesManager({ services, onRefresh, }) {
         setForm({
             title: '',
             shortDescription: '',
-            startingPrice: '$1,500',
+            startingPrice: '₹1,500',
             deliveryTime: '3–4 weeks',
             features: '',
             technologies: 'React, TypeScript',
